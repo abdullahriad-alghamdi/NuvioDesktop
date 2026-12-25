@@ -5,11 +5,16 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
+import java.awt.AWTEvent
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
+import java.awt.Toolkit
+import java.awt.event.AWTEventListener
 import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
 
 private const val ESCAPE_DEBOUNCE_MS = 300L
+private const val MIDDLE_BACK_DEBOUNCE_MS = 300L
 
 /**
  * Installs the desktop Escape shortcut and gives keyboard focus an entry point on app start.
@@ -25,6 +30,7 @@ internal fun DesktopKeyboardShortcutHost() {
 
     DisposableEffect(Unit) {
         var lastEscapeAtMs = 0L
+        var lastMiddleBackAtMs = 0L
         val dispatcher = KeyEventDispatcher { event: KeyEvent ->
             if (event.id != KeyEvent.KEY_PRESSED) return@KeyEventDispatcher false
             if (event.keyCode != KeyEvent.VK_ESCAPE) return@KeyEventDispatcher false
@@ -40,14 +46,27 @@ internal fun DesktopKeyboardShortcutHost() {
             javax.swing.SwingUtilities.invokeLater { back() }
             true
         }
+        val mouseListener = AWTEventListener { awtEvent ->
+            val event = awtEvent as? MouseEvent ?: return@AWTEventListener
+            if (event.id != MouseEvent.MOUSE_PRESSED || event.button != MouseEvent.BUTTON2) return@AWTEventListener
+            val sourceName = event.component?.javaClass?.name.orEmpty()
+            if (sourceName.contains("cef", ignoreCase = true) || sourceName.contains("jxbrowser", ignoreCase = true)) return@AWTEventListener
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastMiddleBackAtMs < MIDDLE_BACK_DEBOUNCE_MS) return@AWTEventListener
+            val back = DesktopEscapeShortcut.onBack ?: return@AWTEventListener
+            lastMiddleBackAtMs = nowMs
+            javax.swing.SwingUtilities.invokeLater { back() }
+        }
         KeyboardFocusManager.getCurrentKeyboardFocusManager()
             .addKeyEventDispatcher(dispatcher)
+        Toolkit.getDefaultToolkit().addAWTEventListener(mouseListener, AWTEvent.MOUSE_EVENT_MASK)
 
         focusManagerState.value.moveFocus(FocusDirection.Next)
 
         onDispose {
             KeyboardFocusManager.getCurrentKeyboardFocusManager()
                 .removeKeyEventDispatcher(dispatcher)
+            Toolkit.getDefaultToolkit().removeAWTEventListener(mouseListener)
         }
     }
 }

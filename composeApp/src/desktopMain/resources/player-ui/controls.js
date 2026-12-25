@@ -3175,6 +3175,13 @@ const clearPressedButton = () => {
 };
 
 document.addEventListener("pointerdown", event => {
+  if (event.button === 1) {
+    if (!isTextEntryTarget(event.target)) {
+      event.preventDefault();
+      send("back", 0);
+    }
+    return;
+  }
   if (event.button === 3) {
     showCommandToast("seekBack");
     send("seekBack", 0);
@@ -4018,7 +4025,30 @@ const stopSpeedBoost = () => {
 
 root.addEventListener("contextmenu", event => {
   event.preventDefault();
+  if (isPipLocked || playbackErrorText() || activeModal || isControlsSurfaceEvent(event)) return;
+  if (isTextEntryTarget(event.target)) return;
+  send("videoSettings", 0);
 });
+
+root.addEventListener("wheel", event => {
+  if (playbackErrorText() || isPipLocked || activeModal) return;
+  const inScrollable = event.target && event.target.closest && event.target.closest(
+    ".track-list, .style-panel, .episode-list, .source-list, .party-chat-list, .modal-layer [style*='overflow'], [data-scrollable='true']"
+  );
+  if (inScrollable) return;
+  if (event.target && event.target.closest && event.target.closest("input[type='range'], .volume-control")) return;
+  if (Math.abs(event.deltaY) < Math.abs(event.deltaX) || event.deltaY === 0) return;
+  event.preventDefault();
+  noteChromeActivity();
+  const step = event.deltaY < 0 ? volumeStepLevel : -volumeStepLevel;
+  const current = typeof state.volumeLevel === "number" && Number.isFinite(state.volumeLevel) ? clampVolumeLevel(state.volumeLevel) : 1;
+  const next = clampVolumeLevel(current + step);
+  state = { ...state, volumeLevel: next };
+  syncVolumeControl();
+  if (next > 0) preMuteVolumeLevel = next;
+  send("volumeChange", next);
+  showPlayerToast(volumeToastLabel(), { durationMs: 700 });
+}, { passive: false });
 
 root.addEventListener("pointerdown", event => {
   if (event.pointerType === "touch" && !state.controlsVisible && !isPipLocked &&
@@ -4133,9 +4163,17 @@ root.addEventListener("click", event => {
   }
   if (playbackErrorText() || isControlsSurfaceEvent(event)) return;
   window.clearTimeout(tapTimer);
-  tapTimer = window.setTimeout(() => {
+  const rect = root.getBoundingClientRect();
+  const ratio = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0.5;
+  if (ratio < 1 / 3) {
+    showCommandToast("seekBack");
+    send("seekBack", 0);
+  } else if (ratio > 2 / 3) {
+    showCommandToast("seekForward");
+    send("seekForward", 0);
+  } else {
     requestPlaybackState("setPlaybackStateQuiet", false);
-  }, 220);
+  }
 });
 
 root.addEventListener("pointerdown", event => {
